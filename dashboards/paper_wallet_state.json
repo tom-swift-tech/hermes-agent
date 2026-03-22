@@ -1,0 +1,34 @@
+{
+  "start_balance": 100.0,
+  "balance": 102.394867,
+  "equity": 102.800558,
+  "open_position": {
+    "symbol": "BTC",
+    "entry": 70040.0,
+    "qty": 0.0004385845,
+    "stop": 68639.2,
+    "target": 72141.2,
+    "risk_dollar": 0.614369,
+    "notional": 30.71846,
+    "regime": "RISK_OFF_MEANREV",
+    "opened_at": "2026-03-19T22:50:30.310421+00:00"
+  },
+  "trades": [
+    {
+      "id": 1,
+      "symbol": "BTC",
+      "side": "LONG",
+      "entry": 69198.0,
+      "exit": 74722.0,
+      "qty": 0.0004335385,
+      "opened_at": "2026-03-11T12:48:39.246525+00:00",
+      "closed_at": "2026-03-17T19:22:26.311693+00:00",
+      "reason": "TARGET",
+      "regime": "RISK_OFF_MEANREV",
+      "pnl": 2.394867,
+      "r_multiple": 3.9914
+    }
+  ],
+  "last_update": "2026-03-21T14:37:53.945701+00:00",
+  "notes": "HOLD | ALREADY_OPEN"
+}

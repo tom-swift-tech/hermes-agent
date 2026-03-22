@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Paper Trading Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    h1,h2 { margin: 0 0 12px 0; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+    .card { background: #1e293b; padding: 12px; border-radius: 10px; }
+    .label { font-size: 12px; opacity: 0.8; }
+    .value { font-size: 22px; margin-top: 4px; font-weight: bold; }
+    .row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 8px; }
+    input, select, button { padding: 8px; border-radius: 6px; border: 1px solid #334155; background: #0b1220; color: #e2e8f0; }
+    button { cursor: pointer; background: #2563eb; border: none; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border-bottom: 1px solid #334155; padding: 8px; font-size: 13px; text-align: left; }
+    canvas { width: 100%; max-height: 260px; background: #111827; border-radius: 8px; margin-top: 10px; }
+    .muted { opacity: 0.8; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>$100 Paper Trading Dashboard</h1>
+  <p class="muted">Manual trade log + charts (data stored in browser localStorage). Start equity defaults to $100.</p>
+
+  <div class="grid" id="metrics"></div>
+
+  <h2>Add Paper Trade</h2>
+  <div class="row">
+    <input id="date" type="date" />
+    <select id="symbol"><option>BTC</option><option>ETH</option></select>
+    <select id="side"><option>LONG</option><option>SHORT</option></select>
+    <input id="entry" type="number" step="0.01" placeholder="Entry" />
+    <input id="stop" type="number" step="0.01" placeholder="Stop" />
+    <input id="exit" type="number" step="0.01" placeholder="Exit" />
+  </div>
+  <div class="row">
+    <input id="riskPct" type="number" step="0.01" placeholder="Risk % (e.g. 1)" />
+    <input id="notes" type="text" placeholder="Notes / setup" style="grid-column: span 4;" />
+    <button onclick="addTrade()">Add Trade</button>
+  </div>
+
+  <h2>Equity Curve</h2>
+  <canvas id="equityChart" width="1200" height="260"></canvas>
+
+  <h2>Trade Log</h2>
+  <button onclick="resetAll()" style="background:#dc2626;margin-bottom:8px;">Reset Dashboard</button>
+  <table>
+    <thead><tr><th>Date</th><th>Symbol</th><th>Side</th><th>Entry</th><th>Stop</th><th>Exit</th><th>R</th><th>PnL $</th><th>Notes</th></tr></thead>
+    <tbody id="tradeRows"></tbody>
+  </table>
+
+  <script>
+    const START_EQUITY = 100;
+    const STORAGE_KEY = 'paper_trades_v1';
+
+    function loadTrades() {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    }
+
+    function saveTrades(trades) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(trades));
+    }
+
+    function tradeStats(trades) {
+      let equity = START_EQUITY;
+      let peak = START_EQUITY;
+      let maxDD = 0;
+      let wins = 0;
+      let losses = 0;
+      let grossWin = 0;
+      let grossLoss = 0;
+      const eq = [START_EQUITY];
+
+      for (const t of trades) {
+        equity += t.pnl;
+        eq.push(equity);
+        if (equity > peak) peak = equity;
+        const dd = (peak - equity) / peak;
+        if (dd > maxDD) maxDD = dd;
+        if (t.pnl > 0) { wins++; grossWin += t.pnl; }
+        if (t.pnl < 0) { losses++; grossLoss += Math.abs(t.pnl); }
+      }
+
+      const total = trades.length;
+      const winRate = total ? (wins / total) * 100 : 0;
+      const net = equity - START_EQUITY;
+      const pf = grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? 99 : 0);
+      const avg = total ? net / total : 0;
+
+      return { equity, net, total, winRate, maxDD: maxDD * 100, pf, avg, eq };
+    }
+
+    function computeTradePnL(side, entry, stop, exit, riskPct, currentEquity) {
+      const riskDollar = currentEquity * (riskPct / 100);
+      const unitRisk = Math.abs(entry - stop);
+      if (unitRisk <= 0) return { pnl: 0, r: 0 };
+      const qty = riskDollar / unitRisk;
+      const pnl = side === 'LONG' ? (exit - entry) * qty : (entry - exit) * qty;
+      const r = pnl / riskDollar;
+      return { pnl, r };
+    }
+
+    function addTrade() {
+      const trades = loadTrades();
+      const stats = tradeStats(trades);
+
+      const date = document.getElementById('date').value;
+      const symbol = document.getElementById('symbol').value;
+      const side = document.getElementById('side').value;
+      const entry = parseFloat(document.getElementById('entry').value);
+      const stop = parseFloat(document.getElementById('stop').value);
+      const exit = parseFloat(document.getElementById('exit').value);
+      const riskPct = parseFloat(document.getElementById('riskPct').value || '1');
+      const notes = document.getElementById('notes').value;
+
+      if (!date || !entry || !stop || !exit || !riskPct) {
+        alert('Please fill date, entry, stop, exit, and risk %.');
+        return;
+      }
+
+      const { pnl, r } = computeTradePnL(side, entry, stop, exit, riskPct, stats.equity);
+      trades.push({ date, symbol, side, entry, stop, exit, riskPct, notes, pnl, r });
+      saveTrades(trades);
+      render();
+    }
+
+    function metricCard(label, value) {
+      return `<div class="card"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+    }
+
+    function drawEquity(eq) {
+      const canvas = document.getElementById('equityChart');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (eq.length < 2) return;
+
+      const min = Math.min(...eq);
+      const max = Math.max(...eq);
+      const pad = 20;
+      const h = canvas.height - pad * 2;
+      const w = canvas.width - pad * 2;
+
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      eq.forEach((v, i) => {
+        const x = pad + (i / (eq.length - 1)) * w;
+        const y = pad + (1 - ((v - min) / (max - min || 1))) * h;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    function render() {
+      const trades = loadTrades();
+      const s = tradeStats(trades);
+      document.getElementById('metrics').innerHTML = [
+        metricCard('Equity', `$${s.equity.toFixed(2)}`),
+        metricCard('Net PnL', `$${s.net.toFixed(2)}`),
+        metricCard('Win Rate', `${s.winRate.toFixed(1)}%`),
+        metricCard('Max Drawdown', `${s.maxDD.toFixed(2)}%`),
+        metricCard('Profit Factor', s.pf.toFixed(2)),
+        metricCard('Avg PnL/Trade', `$${s.avg.toFixed(2)}`),
+        metricCard('Trades', `${s.total}`),
+        metricCard('Start Equity', `$${START_EQUITY.toFixed(2)}`)
+      ].join('');
+
+      document.getElementById('tradeRows').innerHTML = trades.map(t =>
+        `<tr><td>${t.date}</td><td>${t.symbol}</td><td>${t.side}</td><td>${t.entry}</td><td>${t.stop}</td><td>${t.exit}</td><td>${t.r.toFixed(2)}R</td><td>${t.pnl.toFixed(2)}</td><td>${t.notes || ''}</td></tr>`
+      ).join('');
+
+      drawEquity(s.eq);
+    }
+
+    function resetAll() {
+      if (confirm('Delete all paper trade data?')) {
+        localStorage.removeItem(STORAGE_KEY);
+        render();
+      }
+    }
+
+    document.getElementById('date').valueAsDate = new Date();
+    render();
+  </script>
+</body>
+</html>
